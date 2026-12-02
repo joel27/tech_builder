@@ -51,6 +51,7 @@ jobs:
       - uses: actions/setup-python@v7.1.0
         with:
           python-version: '3.14'
+      - uses: astral-sh/setup-uv@v10.4.0
 
       - name: Select builds
         id: select
@@ -62,7 +63,7 @@ jobs:
           DEBUG: ${{ inputs.debug }}
           KERNEL_REF: ${{ inputs.kernel_ref }}
           RELEASE_TAG: ${{ inputs.tag }}
-        run: python3 scripts/workflow.py plan
+        run: uv run --locked --no-dev python -m esk.workflow plan
 
       - name: Check release tag
         if: ${{ inputs.create_release }}
@@ -111,6 +112,7 @@ jobs:
       - uses: actions/setup-python@v7.1.0
         with:
           python-version: '3.14'
+      - uses: astral-sh/setup-uv@v10.4.0
       - uses: actions/download-artifact@v8
         with:
           path: release_files
@@ -118,8 +120,7 @@ jobs:
       - name: Check build outputs
         env:
           SELECTION: ${{ needs.plan.outputs.selected }}
-          CREATE_RELEASE: ${{ inputs.create_release }}
-        run: python3 scripts/workflow.py verify
+        run: uv run --locked --no-dev python -m esk.workflow verify
 
   release:
     name: Publish release
@@ -129,13 +130,12 @@ jobs:
     concurrency:
       group: esk-release
       cancel-in-progress: false
-    outputs:
-      url: ${{ steps.publish.outputs.url }}
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: actions/setup-python@v7.1.0
         with:
           python-version: '3.14'
+      - uses: astral-sh/setup-uv@v10.4.0
       - uses: actions/download-artifact@v8
         with:
           path: release_files
@@ -144,9 +144,8 @@ jobs:
         id: notes
         env:
           SELECTION: ${{ needs.plan.outputs.selected }}
-          CREATE_RELEASE: ${{ inputs.create_release }}
           RELEASE_TAG: ${{ inputs.tag }}
-        run: python3 scripts/workflow.py notes
+        run: uv run --locked --no-dev python -m esk.workflow notes
 
       - name: Publish
         id: publish
@@ -174,34 +173,22 @@ jobs:
           echo "url=$url" >> "$GITHUB_OUTPUT"
           echo "$url" >> "$GITHUB_STEP_SUMMARY"
 
-  notify:
-    name: Notify Telegram
-    needs: release
-    if: ${{ needs.release.result == 'success' }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7.0.1
-      - uses: actions/setup-python@v7.1.0
-        with:
-          python-version: '3.14'
-      - uses: astral-sh/setup-uv@v10.4.0
-
       - name: Send release notification
+        continue-on-error: true
         env:
+          GITHUB_TOKEN: ${{ github.token }}
           TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
           TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
-          RELEASE_URL: ${{ needs.release.outputs.url }}
+          TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
+          TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
+          RELEASE_URL: ${{ steps.publish.outputs.url }}
         run: |
+          set -euo pipefail
           if [[ -z "$TG_BOT_TOKEN" || -z "$TG_CHAT_ID" ]]; then
+            echo "Skipping Telegram release notification. Set TG_BOT_TOKEN and TG_CHAT_ID to enable it."
             exit 0
           fi
+          source scripts/telegram.sh
+          start_telegram
 
-          uv run --locked --no-dev python - <<'PY'
-          import os
-
-          from esk.common import escape_md_v2
-          from esk.tg import send_message
-
-          url = os.environ["RELEASE_URL"]
-          send_message(escape_md_v2(f"Kernel release\n{url}"))
-          PY
+          uv run --locked --no-dev esk tg release publish_files/release.json "$RELEASE_URL"
