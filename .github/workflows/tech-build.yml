@@ -29,10 +29,6 @@ on:
         description: Enable performance debugging (not for releases)
         type: boolean
         default: false
-      notify:
-        description: Upload to Telegram
-        type: boolean
-        default: false
   workflow_call:
     inputs:
       target:
@@ -51,9 +47,6 @@ on:
         type: boolean
         default: true
       debug:
-        type: boolean
-        default: false
-      notify:
         type: boolean
         default: false
     secrets:
@@ -84,7 +77,6 @@ jobs:
       KSU_REF_INPUT: ${{ inputs.ksu_ref }}
       NOMOUNT_INPUT: ${{ inputs.nomount }}
       DEBUG_INPUT: ${{ inputs.debug }}
-      NOTIFY: ${{ inputs.notify }}
       # Si el secret GH_TOKEN no existe, usa el token integrado: sin token la API de GitHub corta a 60 peticiones/hora
       GH_TOKEN: ${{ secrets.GH_TOKEN || github.token }}
       GITHUB_TOKEN: ${{ github.token }}
@@ -136,11 +128,8 @@ jobs:
             args+=(--ksu-ref "$KSU_REF_INPUT")
           fi
 
-          if [[ "$NOTIFY" == "true" ]]; then
-            args+=(--notify)
-          else
-            args+=(--no-notify)
-          fi
+          # Telegram desactivado: el build siempre va sin notificaciones
+          args+=(--no-notify)
 
           printf '%s\0' "${args[@]}" > "$RUNNER_TEMP/esk-args"
 
@@ -275,7 +264,7 @@ jobs:
             echo
             echo "--- Entradas ---"
             echo "target: ${TARGET:-(auto)} | preset: $PRESET | kernel_ref: ${KERNEL_REF_INPUT:-(el del target)}"
-            echo "ksu_ref: ${KSU_REF_INPUT:-(el del preset)} | nomount: $NOMOUNT_INPUT | debug: $DEBUG_INPUT | notify: $NOTIFY"
+            echo "ksu_ref: ${KSU_REF_INPUT:-(el del preset)} | nomount: $NOMOUNT_INPUT | debug: $DEBUG_INPUT"
             echo "Versión del kernel compilado: ${REL:-(no encontrada; ver build.json abajo)}"
             case "$REL" in *-dirty*) echo "AVISO: la versión lleva -dirty";; esac
 
